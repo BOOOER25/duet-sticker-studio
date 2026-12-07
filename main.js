@@ -1,7 +1,8 @@
 import {project} from './project.js';
 import {example,validate,normalize,clamp} from './core.js';
 import {imageAsset,cutout,cancelCutout,saveFile} from './media.js';
-import {openStore} from './storage.js';
+import {openStore,restoreDraft} from './storage.js';
+import {createDraftBox} from './draft-box.js';
 import {createRenderer} from './draw.js';
 import {record,recordingType} from './recorder.js';
 
@@ -10,6 +11,7 @@ const assets=new Map(),bitmaps=new Map(),urls=new Map();
 const renderer=createRenderer(bitmaps);
 let state=example(project.variant),store,time=state.duration,playing=false,start=0,frame;
 let side=0,pendingImage,saveTimer,toastTimer,recordController,cutoutBusy=false,videoUrl,revision=0,saveQueue=Promise.resolve();
+let draftBox;
 function toast(message) {clearTimeout(toastTimer);$('#toast').textContent=message;$('#toast').hidden=false;toastTimer=setTimeout(()=>$('#toast').hidden=true,6000);}
 function node(tag,attrs={},text) {
   const n=document.createElement(tag);
@@ -191,6 +193,7 @@ async function replaceProject(next) {
     }
   }
   catch(e){for(const b of decoded.values())b.close();throw new Error('项目内有损坏的图片，已保留当前内容');}
+  if(videoUrl){URL.revokeObjectURL(videoUrl);videoUrl=null;$('#result-player').removeAttribute('src');$('#video-result').hidden=true;}
   pause();releaseAll();state=next.state;
   for(const [id,a] of next.assets)assets.set(id,a);for(const [id,b] of decoded)bitmaps.set(id,b);
   changed({end:true});sync();
@@ -217,6 +220,10 @@ async function init() {
     try{await loadExample();}catch{for(const item of state.items)item.asset='';changed({end:true});sync();}
   }
   render();
+  if(store){
+    try{await draftBox.refresh();}catch{toast('草稿箱列表暂时无法读取，请稍后重试');}
+    $('#save-draft').disabled=false;$('#open-drafts').disabled=false;
+  }
 }
 
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>selectTab(b.dataset.tab)));
@@ -263,9 +270,30 @@ $('#record').addEventListener('click',recordVideo);
 $('#cancel-record').addEventListener('click',()=>recordController?.abort());
 $('#reset').addEventListener('click',async()=>{
   if(cutoutBusy)return toast('请先取消或完成抠图');
-  if(!confirm('重新载入示例会替换当前配置和素材。需要保留时，请先保存当前图片或视频。'))return;
+  if(!confirm('重新载入示例会替换当前配置和素材。需要下次继续使用时，请先保存到草稿箱。'))return;
   try{await loadExample();toast('已载入示例');}catch(e){toast(e.message);}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();if(recordController){recordController.abort();toast('页面进入后台，录制已取消，请保持前台重试');}}});
 window.addEventListener('pagehide',()=>{cancelCutout();recordController?.abort();});
+draftBox=createDraftBox({
+  getStore:()=>store,
+  canUse:()=>{
+    if(recordController||cutoutBusy){toast('请先完成录制或抠图，再操作草稿箱');return false;}
+    return true;
+  },
+  beforeOpen:()=>{pause();document.activeElement?.blur();},
+  snapshot:()=>{
+    validate(state);
+    const small=document.createElement('canvas');small.width=135;small.height=240;
+    small.getContext('2d').drawImage($('#preview'),0,0,135,240);
+    return {state:structuredClone(state),assets:new Map(assets),preview:small.toDataURL('image/jpeg',.7),
+      settings:{resolution:$('#resolution').value,time}};
+  },
+  load:async saved=>{
+    await replaceProject(restoreDraft(saved));
+    $('#resolution').value=saved.settings?.resolution==='1080'?'1080':'720';
+    if(Number.isFinite(saved.settings?.time)){time=clamp(saved.settings.time,0,state.duration);render();}
+  },
+  toast,
+});
 init().catch(e=>{$('#fatal').hidden=false;$('#fatal').textContent='页面初始化失败：'+e.message;});

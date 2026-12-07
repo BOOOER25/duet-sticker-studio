@@ -3,11 +3,12 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>双人素材工作室</title><meta name="color-scheme" content="light">
-  <link rel="stylesheet" href="./styles.css"><script type="module" src="./app.js?v=803d05241003"></script>
+  <link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./draft-box.css?v=20261204"><script type="module" src="./app.js?v=2b1a08f476e3"></script>
 </head>
 <body>
   <main>
     <section class="workspace-heading"><div><p class="eyebrow">MAKE A LITTLE STORY</p><h1 id="project-title"></h1><p id="project-subtitle"></p></div><span class="project-number" id="project-number"></span></section>
+    <div class="project-actions" aria-label="本地草稿"><span class="note">当前编辑自动保存 · 多套配置可存入草稿箱</span><div><button id="save-draft" disabled>保存到草稿箱</button><button id="open-drafts" disabled>草稿箱<span id="draft-count"></span></button></div></div>
     <div class="workspace">
       <section class="preview-panel" aria-label="动画预览">
         <div class="panel-title"><span><i class="dot"></i> 实时预览</span><span>9 : 16</span></div>
@@ -48,6 +49,22 @@
   <input id="image-picker" type="file" accept="image/jpeg,image/png,image/webp" hidden>
   <input id="assets-picker" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
   <input id="music-picker" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/webm,audio/aac" hidden>
+  <dialog id="draft-save-dialog" class="draft-dialog" aria-labelledby="draft-save-title">
+    <form id="draft-save-form">
+      <div class="draft-heading"><h2 id="draft-save-title">保存到草稿箱</h2></div>
+      <p class="note">保存整套配置、图片与音乐，下次可直接使用。每次保存都会新增一份草稿。</p>
+      <label for="draft-name">草稿名称<input id="draft-name" maxlength="40" required placeholder="例如：周末消费对比" autocomplete="off"></label>
+      <p id="draft-save-error" class="draft-error" role="alert"></p>
+      <div class="draft-form-actions"><button id="cancel-save-draft" type="button">取消</button><button type="submit" class="primary">保存草稿</button></div>
+    </form>
+  </dialog>
+  <dialog id="draft-dialog" class="draft-dialog" aria-labelledby="draft-title">
+    <div class="draft-heading"><h2 id="draft-title">本地草稿箱</h2><button id="close-drafts" class="quiet" aria-label="关闭草稿箱">×</button></div>
+    <p class="note">仅保存在当前设备的此浏览器中。清除网站数据会删除草稿，不会同步到其他设备。</p>
+    <p id="draft-error" class="draft-error" role="alert"></p>
+    <p id="draft-empty" class="draft-empty">还没有草稿。关闭后点击「保存到草稿箱」，保存第一套配置。</p>
+    <div id="draft-list" aria-label="草稿列表"></div>
+  </dialog>
   <div id="toast" role="status" hidden></div><div id="fatal" hidden role="alert"></div>
 </body>
 </html>
