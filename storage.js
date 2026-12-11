@@ -53,18 +53,17 @@ export async function openStore(id) {
   };
 }
 export function restoreDraft(saved) {
-  const state=normalize(saved?.state),records=saved?.assets;
-  if(!Array.isArray(records)||records.length>100)throw new Error('草稿素材列表无效，已保留当前内容');
+  const state=normalize(saved?.state);
+  const records=Array.isArray(saved?.assets)?saved.assets:[];
+  if(records.length>100)throw new Error('草稿素材超过 100 项，已保留当前内容');
   const assets=new Map();
   for(const a of records){
     if(!a||typeof a.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(a.id)||assets.has(a.id)||
       !(a.blob instanceof Blob)||a.blob.size>20*1024*1024||
-      !['image','audio'].includes(a.kind)||!a.blob.type.startsWith(a.kind+'/'))throw new Error('草稿素材无效，已保留当前内容');
-    assets.set(a.id,a);
+      !['image','audio'].includes(a.kind)||!a.blob.type.startsWith(a.kind+'/'))continue;
+    assets.set(a.id,{id:a.id,name:typeof a.name==='string'&&a.name?a.name:'素材',kind:a.kind,blob:a.blob});
   }
-  const imageRefs=[state.background,...state.people.map(p=>p.avatar),...state.items.map(x=>x.asset)].filter(Boolean);
-  if(imageRefs.some(id=>assets.get(id)?.kind!=='image')||(state.music&&assets.get(state.music)?.kind!=='audio'))
-    throw new Error('草稿缺少使用中的图片或音乐，已保留当前内容');
+  // Keep references so a missing asset still has a placeholder after saving again.
   return {state,assets};
 }
 export async function pack(state, assets) {

@@ -1,7 +1,8 @@
 import {project} from './project.js';
-import {example,validate,normalize,clamp} from './core.js';
+import {example,validate,clamp} from './core.js';
 import {imageAsset,cutout,cancelCutout,saveFile} from './media.js';
 import {openStore,restoreDraft} from './storage.js';
+import {decodeDraftImage,decodeDraftImages,draftRecoveryMessage,unavailableImageLabel} from './draft-images.js';
 import {createDraftBox} from './draft-box.js';
 import {createRenderer} from './draw.js';
 import {record,recordingType} from './recorder.js';
@@ -33,7 +34,44 @@ function assetOptions(value,change) {
   const label=node('label',{},'图片素材'),select=node('select');
   select.append(node('option',{value:''},'暂不选择'));
   for(const a of assets.values())if(a.kind==='image')select.append(node('option',{value:a.id},a.name));
-  select.value=value;select.addEventListener('change',()=>change(select.value));label.append(select);return label;
+  if(value && assets.get(value)?.kind!=='image'){
+    select.append(node('option',{value},unavailableImageLabel));
+  }
+  select.value=value;select.addEventListener('change',()=>change(select));label.append(select);return label;
+}
+function syncOrderThumb(thumb,item) {
+  const source=bitmaps.has(item.asset)?url(item.asset):'';
+  const image=thumb.querySelector('img');
+  image.alt=item.name;
+  image.hidden=!source;
+  if(source)image.src=source;
+  else image.removeAttribute('src');
+  thumb.querySelector('.image-unavailable').hidden=!item.asset||!!source;
+}
+async function selectOrderImage(item,select) {
+  const id=select.value;
+  if(!id||id===item.asset||bitmaps.has(id))return true;
+  const asset=assets.get(id);
+  select.disabled=true;
+  const decoded=await decodeDraftImage(asset);
+  select.disabled=false;
+  if(!select.isConnected||assets.get(id)!==asset||recordController){
+    decoded?.close();
+    select.value=item.asset;
+    return false;
+  }
+  if(!decoded){
+    select.value=item.asset;
+    toast(unavailableImageLabel+'，可重新上传或更换');
+    return false;
+  }
+  if(bitmaps.has(id))decoded.close();
+  else bitmaps.set(id,decoded);
+  return true;
+}
+function musicAsset() {
+  const asset=assets.get(state.music);
+  return asset?.kind==='audio'?asset:undefined;
 }
 function url(id) {
   if(!assets.has(id))return '';
@@ -73,10 +111,17 @@ function edit(change,{refresh=false,end=false}={}) {
 }
 function syncScene() {
   for(const key of ['title','footer','unit','duration','theme'])$('#'+key).value=state[key];
-  $('#music-status').textContent=assets.has(state.music)?`已添加：${assets.get(state.music).name}`:'未添加背景音乐，导出为无声视频。';
+  $('#background-status').hidden=!state.background||bitmaps.has(state.background);
+  const music=musicAsset();
+  $('#music-status').textContent=music?'已添加：'+music.name:
+    state.music?'背景音乐暂不可用，导出为无声视频。':'未添加背景音乐，导出为无声视频。';
   $('#people').replaceChildren(...state.people.map((p,i)=>{
     const card=node('div',{class:'person'}),button=node('button',{class:'avatar-upload','aria-label':`上传${i?'对方':'我的'}头像`,onClick:()=>pickImage(id=>{state.people[i].avatar=id;})});
-    if(url(p.avatar))button.append(node('img',{src:url(p.avatar),alt:p.name+'头像'}));else button.textContent=i?'搭':'我';
+    if(bitmaps.has(p.avatar))button.append(node('img',{src:url(p.avatar),alt:p.name+'头像'}));
+    else if(p.avatar){
+      button.append(node('span',{class:'image-unavailable'},'缺图'));
+      button.setAttribute('aria-label',button.getAttribute('aria-label')+'，头像暂不可用');
+    }else button.textContent=i?'搭':'我';
     card.append(button,field(i?'搭子的名称':'我的名称',p.name,v=>edit(()=>p.name=v),{maxlength:12}));return card;
   }));
 }
@@ -87,19 +132,24 @@ function syncOrders() {
   $('#orders').replaceChildren(...list.map((item,i)=>{
     const card=node('article',{class:'order',dataset:{id:item.id}}),top=node('div',{class:'order-top'});
     top.append(node('span',{},`ORDER ${String(i+1).padStart(2,'0')}`),node('button',{onClick:()=>edit(()=>{state.items=state.items.filter(x=>x.id!==item.id);},{refresh:true})},'移除'));
-    const body=node('div',{class:'order-body'}),image=node('img',{class:'order-thumb',alt:item.name});
-    if(url(item.asset))image.src=url(item.asset);
+    const body=node('div',{class:'order-body'}),image=node('div',{class:'order-thumb'});
+    image.append(node('img',{loading:'lazy'}),node('span',{class:'image-unavailable'},unavailableImageLabel));
+    syncOrderThumb(image,item);
     const info=node('div');info.append(field('商品名称',item.name,v=>edit(()=>item.name=v),{maxlength:20}),
       field(`本笔${state.unit==='元'?'消费金额':state.unit}`,item.amount,v=>edit(()=>item.amount=v),{inputmode:'decimal',maxlength:9}));
     body.append(image,info);
     const grid=node('div',{class:'field-grid'});
     grid.append(field('消费时间',item.clock,v=>edit(()=>item.clock=v),{type:'time'}));
-    const select=assetOptions(item.asset,v=>edit(()=>item.asset=v,{refresh:true}));
+    const select=assetOptions(item.asset,async input=>{
+      const id=input.value;
+      if(!await selectOrderImage(item,input)||!input.isConnected)return;
+      edit(()=>item.asset=id,{refresh:true});
+    });
     const actions=node('div',{class:'order-actions'});
     actions.append(
       node('button',{onClick:()=>pickImage(id=>{const current=state.items.find(x=>x.id===item.id);if(current)current.asset=id;})},'上传图片'),
       node('button',{onClick:()=>processCutout(item.asset,item.id)},'抠图成贴纸'),
-      node('button',{onClick:()=>{const image=assets.get(item.asset);if(image)saveFile(image.blob,'贴纸-'+image.name.replace(/\.[^.]*$/,'')+'.png');else toast('请先选择图片');}},'保存素材'),
+      node('button',{onClick:()=>{const image=assets.get(item.asset);if(image&&bitmaps.has(item.asset))saveFile(image.blob,'贴纸-'+image.name.replace(/\.[^.]*$/,'')+'.png');else toast(item.asset?unavailableImageLabel:'请先选择图片');}},'保存素材'),
     );
     card.append(top,body,grid,select,field('图片大小',item.scale,v=>edit(()=>item.scale=Number(v)),{type:'range',min:.6,max:1.4,step:.05}),actions);
     return card;
@@ -110,9 +160,15 @@ function syncOrders() {
 function syncAssets() {
   $('#assets').replaceChildren(...[...assets.values()].filter(a=>a.kind==='image').map(a=>{
     const card=node('article',{class:'asset-card'});
-    card.append(node('img',{src:url(a.id),alt:a.name}),node('p',{},a.name),
-      node('button',{onClick:()=>processCutout(a.id)},'抠图'),
-      node('button',{onClick:()=>saveFile(a.blob,a.name.replace(/\.[^.]*$/,'')+'.png')},'保存 PNG'),
+    const image=node('img',{alt:a.name,loading:'lazy',decoding:'async'});
+    const cut=node('button',{onClick:()=>processCutout(a.id)},'抠图');
+    const save=node('button',{onClick:()=>saveFile(a.blob,a.name.replace(/\.[^.]*$/,'')+'.png')},'保存 PNG');
+    image.addEventListener('error',()=>{
+      image.replaceWith(node('span',{class:'image-unavailable'},unavailableImageLabel));
+      cut.disabled=save.disabled=true;
+    },{once:true});
+    image.src=url(a.id);
+    card.append(image,node('p',{},a.name),cut,save,
       node('button',{onClick:()=>{
         const refs=[state.background,...state.people.map(p=>p.avatar),...state.items.map(x=>x.asset)];
         if(refs.includes(a.id))return toast('这张素材正在使用，请先在明细或背景中替换');
@@ -128,7 +184,9 @@ function pickImage(apply) {
 }
 async function processCutout(id,itemId) {
   if(cutoutBusy)return toast('请先等待当前抠图完成');
-  const source=assets.get(id);if(!source||source.kind!=='image')return toast('请先选择一张图片');
+  if(!id)return toast('请先选择一张图片');
+  const source=assets.get(id);
+  if(source?.kind!=='image'||(itemId&&!bitmaps.has(id)))return toast(unavailableImageLabel+'，可重新上传或更换');
   cutoutBusy=true;$('#cutout-status').hidden=false;
   const message=m=>$('#cutout-status span').textContent=m;
   message('准备抠图…');
@@ -167,7 +225,7 @@ async function recordVideo() {
   try {
     const blob=await record({canvas:target,state:structuredClone(state),draw:(c,s,t)=>{
       renderer.draw(c,s,t);time=t;render();
-    },music:assets.get(state.music)?.blob,signal:controller.signal,progress:p=>{$('#record').textContent=`录制中 ${Math.round(p*100)}%`;}});
+    },music:musicAsset()?.blob,signal:controller.signal,progress:p=>{$('#record').textContent=`录制中 ${Math.round(p*100)}%`;}});
     if(videoUrl)URL.revokeObjectURL(videoUrl);videoUrl=URL.createObjectURL(blob);
     $('#result-player').src=videoUrl;$('#video-download').href=videoUrl;
     const name=`${project.id}-${new Date().toISOString().replace(/[:.]/g,'-')}.${blob.type==='video/mp4'?'mp4':'webm'}`;
@@ -181,22 +239,13 @@ async function png(canvas,name) {
   if(!blob)throw new Error('图片导出失败');await saveFile(blob,name);
 }
 async function replaceProject(next) {
-  // Decode completely before replacing the current draft.
-  const decoded=new Map();
-  try{
-    let pixels=0;
-    for(const a of next.assets.values())if(a.kind==='image'){
-      const bitmap=await createImageBitmap(a.blob);
-      pixels+=bitmap.width*bitmap.height;
-      if(bitmap.width>1400||bitmap.height>1400||pixels>40e6){bitmap.close();throw new Error('素材解码尺寸过大');}
-      decoded.set(a.id,bitmap);
-    }
-  }
-  catch(e){for(const b of decoded.values())b.close();throw new Error('项目内有损坏的图片，已保留当前内容');}
+  const {images,unavailable}=await decodeDraftImages(next.state,next.assets);
   if(videoUrl){URL.revokeObjectURL(videoUrl);videoUrl=null;$('#result-player').removeAttribute('src');$('#video-result').hidden=true;}
   pause();releaseAll();state=next.state;
-  for(const [id,a] of next.assets)assets.set(id,a);for(const [id,b] of decoded)bitmaps.set(id,b);
+  for(const [id,a] of next.assets)assets.set(id,a);
+  for(const [id,b] of images)bitmaps.set(id,b);
   changed({end:true});sync();
+  return draftRecoveryMessage(unavailable,state.music&&!musicAsset());
 }
 async function loadExample() {
   const next=example(project.variant),library=new Map();
@@ -213,8 +262,10 @@ async function init() {
   if(!type)$('#record').disabled=true;
   try {
     store=await openStore(project.id);const saved=await store.get();
-    if(saved?.state) {await replaceProject({state:normalize(saved.state),assets:new Map(saved.assets.map(a=>[a.id,a]))});toast('已恢复本机保存的项目');}
-    else await loadExample();
+    if(saved?.state){
+      const warning=await replaceProject(restoreDraft(saved));
+      toast('已恢复本机保存的项目'+(warning?'，'+warning:''));
+    }else await loadExample();
   }catch(e){
     toast('本机自动恢复失败，请重新上传素材；'+e.message);
     try{await loadExample();}catch{for(const item of state.items)item.asset='';changed({end:true});sync();}
@@ -244,7 +295,10 @@ $('#image-picker').addEventListener('change',async e=>{
   try{const id=await addAsset(await imageAsset(file));apply(id);changed();sync();toast('图片已加入素材库');}catch(e){toast(e.message);}
 });
 $('#upload-bg').addEventListener('click',()=>pickImage(id=>state.background=id));
-$('#clear-bg').addEventListener('click',()=>edit(()=>state.background=''));
+$('#clear-bg').addEventListener('click',()=>{
+  edit(()=>state.background='');
+  $('#background-status').hidden=true;
+});
 $('#upload-assets').addEventListener('click',()=>$('#assets-picker').click());
 $('#assets-picker').addEventListener('change',async e=>{
   const files=[...e.target.files];let loaded=0;
@@ -290,9 +344,10 @@ draftBox=createDraftBox({
       settings:{resolution:$('#resolution').value,time}};
   },
   load:async saved=>{
-    await replaceProject(restoreDraft(saved));
+    const warning=await replaceProject(restoreDraft(saved));
     $('#resolution').value=saved.settings?.resolution==='1080'?'1080':'720';
     if(Number.isFinite(saved.settings?.time)){time=clamp(saved.settings.time,0,state.duration);render();}
+    return warning;
   },
   toast,
 });

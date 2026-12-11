@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>双人素材工作室</title><meta name="color-scheme" content="light">
-  <link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./draft-box.css?v=20261204"><script type="module" src="./app.js?v=2b1a08f476e3"></script>
+  <link rel="stylesheet" href="./styles.css?v=draft-recovery-1"><link rel="stylesheet" href="./draft-box.css?v=20261204"><script type="module" src="./app.js?v=9c4eac191736"></script>
 </head>
 <body>
   <main>
@@ -25,6 +25,7 @@
           <div class="field-grid"><label>展示单位<select id="unit"><option value="元">消费金额 · 元</option><option value="大卡">热量 · 大卡</option><option value="次">次数 · 次</option></select></label><label>视频时长（秒）<input id="duration" type="number" min="3" max="60" step="1"></label></div>
           <label>背景配色<select id="theme"><option value="pink">草莓格纹</option><option value="mint">薄荷手账</option><option value="lilac">香芋小票</option></select></label>
           <div class="upload-row"><button id="upload-bg">上传自定义背景</button><button id="clear-bg" class="quiet">恢复配色背景</button></div>
+          <p id="background-status" class="note" hidden>自定义背景暂不可用，已使用预设背景。</p>
           <div class="section-label"><span>02</span><h2>今天，和谁一起</h2></div>
           <div id="people" class="people-grid"></div>
           <div class="section-label"><span>03</span><h2>加一点氛围</h2></div>

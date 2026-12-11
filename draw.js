@@ -13,9 +13,11 @@ function cover(c,img,x,y,w,h) {
   const r=Math.max(w/img.width,h/img.height),iw=w/r,ih=h/r;
   c.drawImage(img,(img.width-iw)/2,(img.height-ih)/2,iw,ih,x,y,w,h);
 }
-function avatar(c,img,x,y,r,initial,fill) {
+function avatar(c,img,x,y,r,initial,fill,hasReference) {
   c.save();c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.clip();c.fillStyle=fill;c.fillRect(x-r,y-r,2*r,2*r);
-  if(img)cover(c,img,x-r,y-r,2*r,2*r);else text(c,initial?.slice(0,1)||'我',x,y,22,'#fff',700,'center');
+  if(img)cover(c,img,x-r,y-r,2*r,2*r);
+  else if(hasReference)text(c,'缺图',x,y,Math.min(14,r*.7),'#414641',700,'center');
+  else text(c,initial?.slice(0,1)||'我',x,y,22,'#fff',700,'center');
   c.restore();
 }
 const stickerCache=new WeakMap();
@@ -30,6 +32,11 @@ function outlined(img) {
   ctx.shadowColor='transparent';ctx.drawImage(img,x,y,w,h);stickerCache.set(img,c);return c;
 }
 function product(c,img,item,x,y,w,h) {
+  if(!img && item.asset) {
+    round(c,x+w*.1,y+h*.2,w*.8,h*.6,6,'#efeee8');
+    text(c,'缺图',x+w/2,y+h/2,Math.min(15,w*.22),'#645f59',600,'center');
+    return;
+  }
   if(!img) {text(c,['🥪','☕','🍱','🍰'][Math.abs(item.name.length)%4],x+w/2,y+h/2,h*.6,'#333',400,'center');return;}
   const size=Math.min(w,h)*item.scale;
   c.drawImage(outlined(img),x+(w-size)/2,y+(h-size)/2,size,size);
@@ -59,8 +66,8 @@ export function createRenderer(bitmaps) {
   function board(c,s,time) {
     const frame=motion(s,time),sum=frame.totals,accent=palettes[s.theme][1];
     round(c,20,183,500,94,23,'#ffffffed');
-    avatar(c,get(s.people[0].avatar),62,229,27,s.people[0].name,accent);
-    avatar(c,get(s.people[1].avatar),478,229,27,s.people[1].name,'#99bdac');
+    avatar(c,get(s.people[0].avatar),62,229,27,s.people[0].name,accent,s.people[0].avatar);
+    avatar(c,get(s.people[1].avatar),478,229,27,s.people[1].name,'#99bdac',s.people[1].avatar);
     text(c,s.people[0].name,101,211,13,'#56545e',600,'left',125);
     text(c,s.people[1].name,439,211,13,'#56545e',600,'right',125);
     text(c,amount(sum[0],s.unit),101,242,26,'#e48b3e',800,'left',145);
@@ -103,7 +110,7 @@ export function createRenderer(bitmaps) {
     text(c,'双人消费小票',210,68,12,'#89838c',500,'center');
     [0,1].forEach(side=>{
       const x=side?320:100;
-      avatar(c,get(s.people[side].avatar),x,108,18,s.people[side].name,side?'#aacbbb':'#d7a7bb');
+      avatar(c,get(s.people[side].avatar),x,108,18,s.people[side].name,side?'#aacbbb':'#d7a7bb',s.people[side].avatar);
       text(c,s.people[side].name,x,140,13,'#4b4853',600,'center',160);
     });
     c.setLineDash([3,4]);c.strokeStyle='#c7c1c6';c.beginPath();c.moveTo(210,165);c.lineTo(210,height-220);c.stroke();c.setLineDash([]);

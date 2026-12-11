@@ -53,7 +53,8 @@ export function createDraftBox({getStore,snapshot,load,beforeOpen,canUse,toast})
         try{
           const value=await getStore().getNamedDraft(row.id);
           if(!value)throw new Error('这份草稿已不存在，请关闭后重新打开草稿箱');
-          await load(value);box.close();toast(`已载入草稿「${row.name}」`);
+          const warning=await load(value);
+          box.close();toast(`已载入草稿「${row.name}」${warning?'，'+warning:''}`);
         }catch(e){$('#draft-error').textContent=storageError(e);}
         finally{setBusy(false);}
       });
